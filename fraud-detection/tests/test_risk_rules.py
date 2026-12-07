@@ -17,3 +17,45 @@ def test_large_amount_adds_risk():
         "prior_chargebacks": 0,
     }
     assert score_transaction(tx) >= 25
+
+
+# A quiet, low-risk transaction. Each test below changes one signal at a time,
+# so it checks that single rule in isolation.
+BASELINE_TX = {
+    "device_risk_score": 10,
+    "is_international": 0,
+    "amount_usd": 50,
+    "velocity_24h": 1,
+    "failed_logins_24h": 0,
+    "prior_chargebacks": 0,
+}
+
+
+def score_with(**changes):
+    return score_transaction({**BASELINE_TX, **changes})
+
+
+def test_baseline_transaction_scores_zero():
+    assert score_with() == 0
+
+
+def test_high_risk_device_adds_risk():
+    assert score_with(device_risk_score=40) == 10
+    assert score_with(device_risk_score=70) == 25
+    assert score_with(device_risk_score=95) > score_with(device_risk_score=50)
+
+
+def test_international_adds_risk():
+    assert score_with(is_international=1) == 15
+
+
+def test_high_velocity_adds_risk():
+    assert score_with(velocity_24h=3) == 5
+    assert score_with(velocity_24h=6) == 20
+    assert score_with(velocity_24h=10) > score_with(velocity_24h=4)
+
+
+def test_prior_chargebacks_add_risk():
+    assert score_with(prior_chargebacks=1) == 5
+    assert score_with(prior_chargebacks=2) == 20
+    assert score_with(prior_chargebacks=3) > score_with(prior_chargebacks=1)
