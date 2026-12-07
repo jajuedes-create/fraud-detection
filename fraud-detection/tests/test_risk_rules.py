@@ -1,3 +1,5 @@
+import pytest
+
 from risk_rules import label_risk, score_transaction
 
 
@@ -87,3 +89,65 @@ def test_routine_purchase_is_labelled_low_risk():
         "prior_chargebacks": 0,
     }
     assert label_risk(score_transaction(tx)) == "low"
+
+
+# --- Exact cut-offs: one point either side of every threshold ---
+
+@pytest.mark.parametrize(
+    "score, expected",
+    [(0, "low"), (29, "low"), (30, "medium"), (59, "medium"), (60, "high"), (100, "high")],
+)
+def test_label_risk_exact_cutoffs(score, expected):
+    assert label_risk(score) == expected
+
+
+@pytest.mark.parametrize(
+    "signal, value, expected_score",
+    [
+        ("amount_usd", 499.99, 0),
+        ("amount_usd", 500, 10),
+        ("amount_usd", 999.99, 10),
+        ("amount_usd", 1000, 25),
+        ("device_risk_score", 39, 0),
+        ("device_risk_score", 40, 10),
+        ("device_risk_score", 69, 10),
+        ("device_risk_score", 70, 25),
+        ("velocity_24h", 2, 0),
+        ("velocity_24h", 3, 5),
+        ("velocity_24h", 5, 5),
+        ("velocity_24h", 6, 20),
+        ("failed_logins_24h", 1, 0),
+        ("failed_logins_24h", 2, 10),
+        ("failed_logins_24h", 4, 10),
+        ("failed_logins_24h", 5, 20),
+        ("prior_chargebacks", 0, 0),
+        ("prior_chargebacks", 1, 5),
+        ("prior_chargebacks", 2, 20),
+    ],
+)
+def test_score_exact_cutoffs(signal, value, expected_score):
+    assert score_with(**{signal: value}) == expected_score
+
+
+def test_failed_logins_add_risk():
+    # Repeated failed logins can signal an account takeover.
+    assert score_with(failed_logins_24h=2) == 10
+    assert score_with(failed_logins_24h=5) == 20
+    assert score_with(failed_logins_24h=8) > score_with(failed_logins_24h=3)
+
+
+def test_score_is_capped_at_100():
+    # Every warning sign at its worst adds up to 125 points before the cap.
+    worst_case = {
+        "device_risk_score": 99,
+        "is_international": 1,
+        "amount_usd": 10_000,
+        "velocity_24h": 20,
+        "failed_logins_24h": 20,
+        "prior_chargebacks": 5,
+    }
+    assert score_transaction(worst_case) == 100
+
+
+def test_score_never_negative():
+    assert score_with(amount_usd=0, device_risk_score=0, velocity_24h=0) == 0
