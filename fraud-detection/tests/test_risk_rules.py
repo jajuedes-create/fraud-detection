@@ -59,3 +59,31 @@ def test_prior_chargebacks_add_risk():
     assert score_with(prior_chargebacks=1) == 5
     assert score_with(prior_chargebacks=2) == 20
     assert score_with(prior_chargebacks=3) > score_with(prior_chargebacks=1)
+
+
+def test_realistic_fraud_is_labelled_high_risk():
+    # Transaction 50011 from data/transactions.csv: a confirmed chargeback.
+    # $1,400 crypto purchase, risky device, foreign IP, 8 transactions and
+    # 7 failed logins in 24 hours, on an account with a prior chargeback.
+    tx = {
+        "device_risk_score": 85,
+        "is_international": 1,
+        "amount_usd": 1400,
+        "velocity_24h": 8,
+        "failed_logins_24h": 7,
+        "prior_chargebacks": 1,
+    }
+    assert label_risk(score_transaction(tx)) == "high"
+
+
+def test_routine_purchase_is_labelled_low_risk():
+    # Transaction 50001: a $45 domestic grocery purchase from a trusted device.
+    tx = {
+        "device_risk_score": 8,
+        "is_international": 0,
+        "amount_usd": 45.2,
+        "velocity_24h": 1,
+        "failed_logins_24h": 0,
+        "prior_chargebacks": 0,
+    }
+    assert label_risk(score_transaction(tx)) == "low"
