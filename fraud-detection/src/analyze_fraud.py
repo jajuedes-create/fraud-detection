@@ -32,11 +32,21 @@ FLAGGED_LABELS = ["high", "medium"]  # labels that send a transaction for review
 
 
 def add_chargeback_outcomes(scored: pd.DataFrame, chargebacks: pd.DataFrame) -> pd.DataFrame:
-    """Mark which scored transactions became chargebacks, and the dollars lost."""
-    outcomes = scored.merge(
-        chargebacks[["transaction_id", "loss_amount_usd"]], on="transaction_id", how="left"
+    """Mark which scored transactions became chargebacks, and the dollars lost.
+
+    A transaction is fraud if it appears in the chargeback file at all, even
+    when its loss amount is still blank (counted as $0 until known). A
+    transaction with several chargeback records (e.g. a re-dispute) is counted
+    once, using its largest recorded loss, so nothing is double counted.
+    """
+    per_transaction = (
+        chargebacks.groupby("transaction_id", as_index=False)
+        .agg(loss_amount_usd=("loss_amount_usd", "max"))
     )
-    outcomes["is_chargeback"] = outcomes["loss_amount_usd"].notna().astype(int)
+    per_transaction["is_chargeback"] = 1
+
+    outcomes = scored.merge(per_transaction, on="transaction_id", how="left")
+    outcomes["is_chargeback"] = outcomes["is_chargeback"].fillna(0).astype(int)
     outcomes["loss_amount_usd"] = outcomes["loss_amount_usd"].fillna(0)
     return outcomes
 

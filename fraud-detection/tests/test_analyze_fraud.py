@@ -46,3 +46,30 @@ def test_alerts_count_caught_missed_and_false_alarms():
         "fraud_missed_usd": 80.0,
         "false_alarms": 1,
     }
+
+
+def test_duplicate_chargeback_records_count_once():
+    # Transaction 1 has two chargeback records (e.g. a dispute and a re-dispute).
+    duplicated = pd.DataFrame(
+        {"transaction_id": [1, 1, 4], "loss_amount_usd": [1000.0, 1000.0, 80.0]}
+    )
+    summary = summarize_results(SCORED, duplicated).set_index("risk_label")
+    assert summary["transactions"].sum() == len(SCORED)
+    assert summary.loc["high", "transactions"] == 2
+    assert summary.loc["high", "total_amount_usd"] == 1500.0
+    assert summary.loc["high", "chargebacks"] == 1
+    assert summary.loc["high", "fraud_loss_usd"] == 1000.0
+    assert summarize_alerts(SCORED, duplicated)["fraud_caught_usd"] == 1000.0
+
+
+def test_chargeback_with_blank_loss_still_counts_as_fraud():
+    # The loss amount for transaction 1 is not known yet.
+    blank_loss = pd.DataFrame(
+        {"transaction_id": [1, 4], "loss_amount_usd": [None, 80.0]}
+    )
+    alerts = summarize_alerts(SCORED, blank_loss)
+    assert alerts["fraud_caught"] == 1
+    assert alerts["false_alarms"] == 1
+    assert alerts["fraud_caught_usd"] == 0.0
+    summary = summarize_results(SCORED, blank_loss).set_index("risk_label")
+    assert summary.loc["high", "chargebacks"] == 1
